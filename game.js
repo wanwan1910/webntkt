@@ -1192,7 +1192,7 @@
                   const hours = getVNHour();
                   const maintenanceScreen =
                      document.getElementById("maintenance-lock-screen");
-                  if (hours >= 13 && hours < 15) {
+                  if (hours >= 1 && hours < 3) {
                      if (maintenanceScreen) maintenanceScreen.style.display = "flex";
                      return true;
                   } else {
