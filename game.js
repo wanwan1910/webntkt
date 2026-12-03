@@ -4833,7 +4833,7 @@
                      }
                      r.innerHTML =
                         `🎉 Đủ ${MGX_TARGET[p]} ${MGX_UNIT[p]} sau ${secs} giây!` +
-                        (gr ? coopRewardNote(gr) : "") +
+                        (gr ? coopRewardNote(gr) + (gr.given > 0 && mgUnit() > 1 ? ` <span style="color:#2e7d32">(⬆️ gấp ${mgUnit()} lần bản cũ nhờ cấp ${state.level})</span>` : "") : "") +
                         btns;
                   } else {
                      r.innerHTML =
@@ -7157,6 +7157,78 @@
                   if (tot.left < per.left) { gr.cap = tot.cap; gr.used = tot.used + gr.given; }
                   return gr;
                }
+               // ===== 🎁 THÔNG BÁO "THƯỞNG MINIGAME ĐÃ TĂNG" TRÊN UI =====
+               // Banner đầu bảng Minigame: hiện thưởng hiện tại so với bản cũ + vàng đã nhận hôm nay. Lần đầu có nhãn MỚI + nút "Đã hiểu" (nhớ bằng localStorage).
+               const MG_BOOST_SEEN_KEY = "mgBoostSeen_v1";
+               function mgBoostRender() {
+                  const box = document.getElementById("mgLauncher");
+                  if (!box || getComputedStyle(box).display === "none") return;
+                  let el = document.getElementById("mgBoostBanner");
+                  if (!el) {
+                     el = document.createElement("div");
+                     el.id = "mgBoostBanner";
+                     el.style.cssText = "margin:0 0 12px;padding:10px 12px;border-radius:12px;background:#fff8e1;border:2px solid #ffb300;font-size:13px;line-height:1.5";
+                     const apps = box.querySelector(".mg-apps");
+                     box.insertBefore(el, apps);
+                  }
+                  let seen = false;
+                  try { seen = localStorage.getItem(MG_BOOST_SEEN_KEY) === "1"; } catch (e) {}
+                  const u = mgUnit(), r60 = mgRewardUnits(2), tot = coopDailyInfo("mg_all", mgTotalCap());
+                  const head = (seen ? "" : '<span style="background:#e03131;color:#fff;border-radius:8px;padding:1px 7px;font-weight:800;margin-right:6px">MỚI</span>') + "<b>🎁 Thưởng minigame tăng theo cấp!</b>";
+                  const body = u > 1
+                     ? `Một ván 60 giây nay được <b>${r60} 🪙</b> (bản cũ chỉ 2 🪙 - <b>gấp ${u} lần</b>). Mở khoá nông sản đắt hơn thì thưởng còn cao hơn nữa.`
+                     : `Một ván 60 giây hiện được <b>${r60} 🪙</b>. Lên cấp, mở khoá nông sản đắt hơn (từ cấp 5) để thưởng tăng dần.`;
+                  const day = `<div style="margin-top:4px;color:#795548">🪙 Hôm nay đã nhận từ minigame: <b>${tot.used}/${tot.cap}</b> (reset 00h00)</div>`;
+                  const btn = seen ? "" : '<div style="margin-top:6px"><button class="ghost" style="padding:3px 12px" onclick="mgBoostDismiss()">Đã hiểu</button></div>';
+                  el.innerHTML = head + "<div>" + body + "</div>" + day + btn;
+               }
+               window.mgBoostDismiss = function () {
+                  try { localStorage.setItem(MG_BOOST_SEEN_KEY, "1"); } catch (e) {}
+                  mgBoostRender();
+               };
+               setInterval(mgBoostRender, 2000); // nhẹ: chỉ vẽ lại khi bảng Minigame đang mở
+               setTimeout(mgBoostRender, 500);
+               // --- Nhãn "🪙 xN" trên từng nút trò được cân bằng + popup 1 lần ---
+               const MG_BADGE_SKIP = ["Bầu Cua", "Vé Số", "Quay 777", "Gắp Nông Sản", "Bắn Cá", "Đẩy Xu", "Gà Bảo Vệ", "Đào Vàng", "Bếp Nông Trại", "VÒNG QUAY"]; // trò KHÔNG được nhân thưởng theo cấp
+               const MG_POPUP_SEEN_KEY = "mgBoostPopup_v1";
+               function mgBoostBadges() {
+                  const apps = document.querySelector("#mgLauncher .mg-apps");
+                  if (!apps) return;
+                  const u = mgUnit();
+                  apps.querySelectorAll(".mg-app").forEach((b) => {
+                     const n = b.querySelector(".mg-name");
+                     const name = n ? n.textContent.trim() : "";
+                     let x = b.querySelector(".mg-x");
+                     if (u <= 1 || MG_BADGE_SKIP.some((k) => name.indexOf(k) === 0)) { if (x) x.remove(); return; }
+                     if (!x) {
+                        x = document.createElement("span");
+                        x.className = "mg-x";
+                        x.style.cssText = "position:absolute;top:-6px;left:0;background:#2e7d32;color:#fff;font:800 10px var(--display);padding:2px 6px;border-radius:8px;box-shadow:0 0 0 2px #fff;pointer-events:none;z-index:2";
+                        b.appendChild(x);
+                     }
+                     x.textContent = "🪙 x" + u;
+                  });
+               }
+               function mgBoostPopup() {
+                  let seen = false;
+                  try { seen = localStorage.getItem(MG_POPUP_SEEN_KEY) === "1"; } catch (e) {}
+                  if (seen || mgUnit() <= 1 || document.getElementById("mgBoostPopup")) return;
+                  const o = document.createElement("div");
+                  o.id = "mgBoostPopup";
+                  o.style.cssText = "position:fixed;inset:0;z-index:2147483600;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px";
+                  o.innerHTML = `<div style="background:#fff;border-radius:16px;max-width:340px;width:100%;padding:18px;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.35)">
+                     <div style="font-size:38px">🎁</div>
+                     <div style="font-family:var(--display);font-size:18px;font-weight:800;margin:4px 0 8px">Thưởng Minigame đã tăng!</div>
+                     <div style="font-size:14px;line-height:1.55">Giờ phần thưởng minigame <b>tăng theo cấp</b> của bạn.<br>Một ván 60 giây nay được <b>${mgRewardUnits(2)} 🪙</b> thay vì 2 🪙 như trước (<b>gấp ${mgUnit()} lần</b>).<br>Tìm nhãn <b style="background:#2e7d32;color:#fff;border-radius:8px;padding:1px 6px">🪙 x${mgUnit()}</b> trên các trò trong tab Minigame.</div>
+                     <button class="primary" style="margin-top:12px;padding:8px 22px" onclick="mgBoostPopupClose()">Đã hiểu</button></div>`;
+                  document.body.appendChild(o);
+               }
+               window.mgBoostPopupClose = function () {
+                  try { localStorage.setItem(MG_POPUP_SEEN_KEY, "1"); } catch (e) {}
+                  const o = document.getElementById("mgBoostPopup");
+                  if (o) o.remove();
+               };
+               setInterval(() => { mgBoostBadges(); mgBoostPopup(); }, 2000); // popup chỉ hiện khi thưởng đã thật sự tăng (cấp >= ~5) và chưa xem
 
                const MG_FS_SKIP = { mg_bm: 1, mg_bf: 1, mg_tkm: 1, mg_bc: 1, mg_lot: 1, mg_sl: 1, mg_fsh: 1, mg_sn: 1, mg_ck: 1 }; // đã tự toàn màn hình
                const MG_FS_KEY = { mgMemory: "mem", mgVendor: "vd", mgPuzzle: "pz" };
