@@ -4116,7 +4116,7 @@
                         ? ".<br>Bạn sẽ được +2 Vàng🪙 nếu phục vụ thêm " +
                           (VD_SERVE_PER_GOLD - (vd.served % VD_SERVE_PER_GOLD)) +
                           " khách nữa!"
-                        : ".<br>Hôm nay bạn đã đạt giới hạn " + MG_DAILY_GOLD_CAP + " 🪙 của trò này.");
+                        : ".<br>Hôm nay bạn đã đạt giới hạn " + mgGameCap() + " 🪙 của trò này.");
                   const line = vd.queue
                      .map((c, i) => {
                         const pct = Math.max(0, (c.left / c.max) * 100);
@@ -4281,14 +4281,14 @@
                   vd.msg = "";
                   vd.tray = {};
                   if (vd.served % VD_SERVE_PER_GOLD === 0) {
-                     const gr = mgGrant("vd", 2); // giới hạn MG_DAILY_GOLD_CAP vàng / ngày
+                     const gr = mgGrant("vd", mgRewardUnits(2)); // giới hạn MG_DAILY_GOLD_CAP vàng / ngày
                      if (gr.given > 0) {
                         vd.earned += gr.given;
                         renderStats();
                         save(); // chỉ đánh dấu cần lưu, flushSaveToCloud 20s sẽ ghi lên cloud
                         showFloatingEffect("+" + gr.given + " 🪙 Vàng", "#fb8c00", ev);
                      } else {
-                        showFloatingEffect("🪙 Đã đạt giới hạn " + MG_DAILY_GOLD_CAP + "/ngày", "#c62828", ev);
+                        showFloatingEffect("🪙 Đã đạt giới hạn " + mgGameCap() + "/ngày", "#c62828", ev);
                      }
                   } else {
                      showFloatingEffect("&#9989; Xong 1 khách!", "#2f9e44", ev);
@@ -4394,7 +4394,7 @@
                function finishMemoryGame() {
                   if (!mem || mem.done) return;
                   mem.done = true;
-                  const gr = mgGrant("mem", MEMORY_REWARD); // giới hạn MG_DAILY_GOLD_CAP vàng / ngày
+                  const gr = mgGrant("mem", mgRewardUnits(MEMORY_REWARD)); // giới hạn MG_DAILY_GOLD_CAP vàng / ngày
                   if (gr.given > 0) {
                      renderStats();
                      save(); // chỉ đánh dấu cần lưu, flushSaveToCloud 20s sẽ ghi lên cloud
@@ -4678,7 +4678,7 @@
                   if (win) {
                      let gr = null;
                      if (PZ_REWARD > 0) {
-                        gr = mgGrant("pz", PZ_REWARD); // giới hạn MG_DAILY_GOLD_CAP vàng / ngày
+                        gr = mgGrant("pz", mgRewardUnits(PZ_REWARD)); // giới hạn MG_DAILY_GOLD_CAP vàng / ngày
                         if (gr.given > 0) {
                            renderStats();
                            save(); // chỉ đánh dấu cần lưu, flushSaveToCloud 20s sẽ ghi lên cloud
@@ -4810,7 +4810,7 @@
                   const g = mgx;
                   mgxClear();
                   const p = g.p;
-                  const R = MGX_REWARD[p];
+                  const R = MGX_REWARD[p] > 0 ? mgRewardUnits(mgRunUnits(p, g.time)) : 0; // thưởng = đơn vị theo thời lượng ván x đơn vị theo cấp (MGX_REWARD chỉ còn là công tắc bật/tắt thưởng)
                   const secs = Math.round((nowMs() - g.t0) / 100) / 10;
                   const btns = `<div style="margin-top:10px; display:flex; gap:8px; justify-content:center">
                         <button class="primary" onclick="mgxStart('${p}')">Chơi lại</button>
@@ -6521,10 +6521,11 @@
                // ---------- 🎡 VÒNG QUAY HẠT GIỐNG (1 lần/ngày) ----------
                const whDay = () =>
                   new Date(nowMs() + 7 * 3600e3).toISOString().slice(0, 10);
+               const whGold = (coef, min) => Math.max(min, Math.round(coef * mgBestSell())); // vàng vòng quay: hệ số x giá nông sản tốt nhất đã mở (không thấp hơn mức cũ 20/30/50)
                const whPrizes = () => [
-                  { t: "🪙 +20", g: 20 },
-                  { t: "🪙 +30", g: 30 },
-                  { t: "🪙 +50", g: 50 },
+                  { t: "🪙 +" + whGold(0.3, 20), g: whGold(0.3, 20) },
+                  { t: "🪙 +" + whGold(0.5, 30), g: whGold(0.5, 30) },
+                  { t: "🪙 +" + whGold(0.8, 50), g: whGold(0.8, 50) },
                   { t: CROPS[0].icon + " +3 hạt", inv: CROPS[0].id, q: 3 },
                   {
                      t: REMEDY_ITEMS[0].icon + " +5",
@@ -7110,16 +7111,62 @@
                // Vòng quay (đã giới hạn 1 lượt/ngày nên không cần cap vàng, nhưng vẫn mở toàn màn hình).
                // Bomberman / Balloon Fight / Bắn Xe Tăng / Bầu Cua / Vé số đã có cap + toàn màn hình riêng nên KHÔNG đụng tới.
                // Mỗi trò đếm riêng trong state.coopDaily["mg_<mã trò>"], reset 00h00 giờ Việt Nam, đồng bộ mây cùng save.
-               const MG_DAILY_GOLD_CAP = 1000; // Vàng tối đa MỖI NGƯỜI nhận từ MỖI trò trong 1 ngày
+               // ===== ⚖️ CÂN BẰNG THƯỞNG MINIGAME THEO CẤP (chỉnh số ở đây) =====
+               // Áp dụng cho: toàn bộ trò "mgx" (Gộp nông sản, Đua heo, Giữ vườn...), Thử tài trí nhớ / Phục vụ khách / Xếp hình,
+               // Nông Dân Ăn Nấm, Đặt Bom, Cuộc Chiến Bong Bóng, Bắn Xe Tăng, Rắn Săn Mồi, Ao Cá và vàng của Vòng quay.
+               // KHÔNG đụng: Bầu Cua, Quay 777, Vé số, Gắp Nông Sản, Bắn Cá (trò cược), Đẩy Xu + Gà Bảo Vệ Vườn (thẻ bài), Đào Vàng, Bếp Nông Trại.
+               // 1 "đơn vị thưởng" (vàng) = MG_UNIT_COEF x giá bán nông sản ĐẮT NHẤT đã mở khoá theo cấp (tối thiểu 1 vàng).
+               const MG_UNIT_COEF = 0.02; // 0.02 => cấp 1 ~1 vàng/đơn vị, cấp 20 ~11, cấp 40 ~26, cấp 60 ~50
+               const MG_SEC_PER_UNIT = 30; // Casual: cứ ~30 giây thời lượng ván = 1 đơn vị thưởng (ván 60s = 2, ván 30s = 1, ván 200s = 7)
+               const MG_DIFF = {}; // Hệ số độ khó riêng từng trò mgx, ví dụ { odd: 1.5, pig: 0.8 }. Mặc định 1 (chưa chỉnh trò nào)
+               // Trần theo mục tiêu: thu nhập nông trại tham chiếu / ngày = số ô đất x giá nông sản tốt nhất x MG_FARM_CYCLES (số lứa thu hoạch / ô / ngày)
+               const MG_FARM_CYCLES = 8;
+               const MG_CAP_SHARE_GAME = 0.10; // Mỗi trò tối đa 10% thu nhập nông trại tham chiếu / ngày
+               const MG_CAP_SHARE_TOTAL = 0.25; // TẤT CẢ trò được cân bằng cộng lại tối đa 25% (muốn 20-30% thì sửa số này)
+               const MG_CAP_FLOOR_GAME = 200; // Trần tối thiểu mỗi trò (để người cấp thấp vẫn chơi thoải mái)
+               const MG_CAP_FLOOR_TOTAL = 500; // Trần tối thiểu tổng
+               function mgBestSell() {
+                  let b = 1;
+                  const lv = Number(state.level) || 1;
+                  CROPS.forEach((c) => { if ((c.unlock || 1) <= lv && c.sell > b) b = c.sell; });
+                  return b;
+               }
+               function mgUnit() { return Math.max(1, Math.round(mgBestSell() * MG_UNIT_COEF)); }
+               function mgRewardUnits(units) { return Math.max(1, Math.round(units * mgUnit())); }
+               function mgRunUnits(p, seconds) { return Math.max(1, Math.round((seconds / MG_SEC_PER_UNIT) * (MG_DIFF[p] || 1))); }
+               function mgFarmDaily() {
+                  const plots = Math.max(1, Math.min(6, Number(state.plotsUnlocked) || 3));
+                  return plots * mgBestSell() * MG_FARM_CYCLES;
+               }
+               function mgGameCap() { return Math.max(MG_CAP_FLOOR_GAME, Math.round(mgFarmDaily() * MG_CAP_SHARE_GAME)); }
+               function mgTotalCap() { return Math.max(MG_CAP_FLOOR_TOTAL, Math.round(mgFarmDaily() * MG_CAP_SHARE_TOTAL)); }
+               // Trả về bộ đếm đang "chặt" hơn (trần riêng của trò hoặc trần tổng) để hiện đúng số vàng còn nhận được
+               function mgDailyInfoKey(key) {
+                  const per = coopDailyInfo(key, mgGameCap());
+                  const tot = coopDailyInfo("mg_all", mgTotalCap());
+                  return tot.left < per.left ? tot : per;
+               }
+               function mgGrantScaled(key, amount, perCap) {
+                  const want = Math.max(0, Math.floor(amount) || 0);
+                  const per = coopDailyInfo(key, perCap);
+                  const tot = coopDailyInfo("mg_all", mgTotalCap());
+                  const gr = coopGrantGold(key, Math.min(want, tot.left), perCap);
+                  if (gr.given > 0) state.coopDaily.mg_all = tot.used + gr.given;
+                  gr.wanted = want;
+                  gr.capped = gr.given < want;
+                  if (tot.left < per.left) { gr.cap = tot.cap; gr.used = tot.used + gr.given; }
+                  return gr;
+               }
+
                const MG_FS_SKIP = { mg_bm: 1, mg_bf: 1, mg_tkm: 1, mg_bc: 1, mg_lot: 1, mg_sl: 1, mg_fsh: 1, mg_sn: 1, mg_ck: 1 }; // đã tự toàn màn hình
                const MG_FS_KEY = { mgMemory: "mem", mgVendor: "vd", mgPuzzle: "pz" };
                let mgFsLock = false;
                let mgFsPrevOverflow = "";
                function mgDailyInfo(game) {
-                  return coopDailyInfo("mg_" + game, MG_DAILY_GOLD_CAP);
+                  return mgDailyInfoKey("mg_" + game);
                }
                function mgGrant(game, amount) {
-                  const gr = coopGrantGold("mg_" + game, amount, MG_DAILY_GOLD_CAP);
+                  const gr = mgGrantScaled("mg_" + game, amount, mgGameCap());
                   mgRefreshDaily();
                   return gr;
                }
@@ -7200,7 +7247,7 @@
 
                // ===== 🍄 NÔNG DÂN ĂN NẤM (minigame đi cảnh kiểu "Mario": chạy, nhảy, đội gạch ? lấy nấm 🍄, giẫm sâu 🐛, nhặt xu, cắm cờ 🚩) =====
                // Nhân vật/hình ảnh hoàn toàn tự vẽ bằng emoji + canvas (không dùng hình của Nintendo).
-               // Vàng: tính theo ván, cộng khi KẾT THÚC ván (thắng / hết mạng / hết giờ / thoát giữa chừng), tối đa MG_DAILY_GOLD_CAP (1000) 🪙/ngày, reset 00h00 giờ VN.
+               // Vàng: tính theo ván, cộng khi KẾT THÚC ván (thắng / hết mạng / hết giờ / thoát giữa chừng), tối đa MG_DAILY_GOLD_CAP (động theo cấp, xem khối CÂN BẰNG THƯỞNG) 🪙/ngày, reset 00h00 giờ VN.
                // Mỗi ván chỉ ghi lưu 1 lần (flushSaveToCloud giãn 15s) nên không tốn thêm lượt ghi Firebase.
                (function () {
                   // >>>>>>>>>>>>>>>> CÁC BIẾN TÙY CHỈNH (sửa số ở đây) <<<<<<<<<<<<<<<<
@@ -7227,12 +7274,12 @@
                   const FARMER = "\u{1F9D1}\u200D\u{1F33E}";
                   const g = [];
                   let mapSeed = 1, plants = [], bullets = [], S = "ready", P, enemies, mushrooms, bumps, pops, debris, camX, frame, timeLeft, lives, coins, mushEaten, stomps, pending, settled, cpX, jumpLock;
-                  const gold = () => Math.min(MR_RUN_CAP, Math.floor(pending + 1e-9)); // vàng thực nhận của ván
+                  const gold = () => Math.min(MR_RUN_CAP * mgUnit(), Math.floor(pending * mgUnit() + 1e-9)); // vàng thực nhận của ván
                   const fmt = (n) => (Math.round(n * 10) / 10).toString();
                   let raf = 0, last = 0, acc = 0, active = false, hudTick = 0, sky = null;
                   const keys = { left: false, right: false, jump: false };
                   // ---------- HÀM DÙNG CHUNG (có dự phòng nếu file game không có sẵn) ----------
-                  const CAP = typeof MG_DAILY_GOLD_CAP === "number" ? MG_DAILY_GOLD_CAP : 1000;
+                  const CAP = typeof mgGameCap === "function" ? mgGameCap() : 1000;
                   const logged = () => typeof currentUser !== "undefined" && !!currentUser;
                   function dayKey() { return new Date((typeof nowMs === "function" ? nowMs() : Date.now()) + 7 * 3600000).toISOString().slice(0, 10); }
                   function dInfo() {
@@ -7475,7 +7522,7 @@
                      else note = dNote(gr);
                      overlay("<div style='font:800 20px var(--display)'>" + title + "</div>" +
                         "<div>🪙 Xu: <b>" + coins + "</b> &nbsp; 🍄 Nấm: <b>" + mushEaten + "</b> &nbsp; 🐛 Giẫm sâu: <b>" + stomps + "</b>" + (kind === "win" ? " &nbsp; ❤️ Mạng còn: <b>" + lives + "</b>" : "") + "</div>" +
-                        "<div>Tổng thưởng ván này: <b>" + gold() + " 🪙</b> (tối đa " + MR_RUN_CAP + ")</div><div>" + note + "</div>" +
+                        "<div>Tổng thưởng ván này: <b>" + gold() + " 🪙</b> (tối đa " + (MR_RUN_CAP * mgUnit()) + ")</div><div>" + note + "</div>" +
                         "<button class='primary' onclick='mrStart()'>🔁 Chơi lại</button>");
                      refreshDaily();
                   }
@@ -7515,7 +7562,7 @@
                         if (overlap(P, m)) {
                            mushrooms.splice(i, 1);
                            mushEaten++; pending += MR_GOLD_MUSH;
-                           pop(P.x, P.y - 10, P.big ? "+" + fmt(MR_GOLD_MUSH) + " 🪙" : "🍄 To lên! +" + fmt(MR_GOLD_MUSH));
+                           pop(P.x, P.y - 10, P.big ? "+" + fmt(MR_GOLD_MUSH * mgUnit()) + " 🪙" : "🍄 To lên! +" + fmt(MR_GOLD_MUSH * mgUnit()));
                            setBig(true);
                            hud();
                         }
@@ -7539,7 +7586,7 @@
                            if (P.vy > 0 && prevBottom <= e.y + 12) {
                               e.dead = 24; P.vy = keys.jump ? -9.5 : -7; P.ground = false; jumpLock = true;
                               stomps++; pending += MR_GOLD_STOMP;
-                              pop(e.x, e.y - 10, "+" + fmt(MR_GOLD_STOMP) + " 🪙");
+                              pop(e.x, e.y - 10, "+" + fmt(MR_GOLD_STOMP * mgUnit()) + " 🪙");
                            } else { hurt(); if (S !== "play") return; }
                         }
                      }
@@ -7700,13 +7747,13 @@
                   function overlay(html) { const o = $("mrOv"); o.innerHTML = html; o.style.display = html ? "flex" : "none"; }
                   function hud() {
                      const m = Math.floor(timeLeft / 60), s = timeLeft % 60;
-                     $("mrHud").innerHTML = `<span>❤️ ${lives}</span><span>🪙 ${coins}</span><span>🍄 ${mushEaten}</span><span>⭐ ${gold()}/${MR_RUN_CAP} 🪙</span><span>⏱ ${m}:${String(s).padStart(2, "0")}</span><span>🗺 #${mapSeed}</span>`;
+                     $("mrHud").innerHTML = `<span>❤️ ${lives}</span><span>🪙 ${coins}</span><span>🍄 ${mushEaten}</span><span>⭐ ${gold()}/${MR_RUN_CAP * mgUnit()} 🪙</span><span>⏱ ${m}:${String(s).padStart(2, "0")}</span><span>🗺 #${mapSeed}</span>`;
                   }
                   function refreshDaily() { $("mrDaily").innerHTML = dLine(dInfo()); }
                   function readyScreen() {
                      overlay("<div style='font:800 20px var(--display)'>🍄 Nông Dân Ăn Nấm</div>" +
                         "<div>⚠️ Ống nước có <b>cây phun đạn</b>: trúng cây hoặc đạn là mất mạng ngay (kể cả khi đang to)!<br>Đội gạch <b>?</b> từ bên dưới để lấy <b>nấm 🍄</b> → ăn nấm sẽ <b>to lên</b>, chịu thêm 1 lần đau.<br>Giẫm lên đầu <b>sâu 🐛</b> để diệt, nhặt <b>xu</b>, tránh hố, chạm <b>cờ 🚩</b> để thắng!</div>" +
-                        "<div>Xu +" + fmt(MR_GOLD_COIN) + " · Nấm +" + fmt(MR_GOLD_MUSH) + " · Giẫm sâu +" + fmt(MR_GOLD_STOMP) + " · Cắm cờ +" + fmt(MR_GOLD_FLAG) + " · Mỗi mạng còn +" + fmt(MR_GOLD_LIFE) + " 🪙<br>Tối đa " + MR_RUN_CAP + " 🪙/ván, " + CAP + " 🪙/ngày (reset 00h00).</div>" +
+                        "<div>Xu +" + fmt(MR_GOLD_COIN * mgUnit()) + " · Nấm +" + fmt(MR_GOLD_MUSH * mgUnit()) + " · Giẫm sâu +" + fmt(MR_GOLD_STOMP * mgUnit()) + " · Cắm cờ +" + fmt(MR_GOLD_FLAG * mgUnit()) + " · Mỗi mạng còn +" + fmt(MR_GOLD_LIFE * mgUnit()) + " 🪙<br>Tối đa " + (MR_RUN_CAP * mgUnit()) + " 🪙/ván, " + dInfo().cap + " 🪙/ngày (reset 00h00).</div>" +
                         "<div>🗺 Mỗi lần chơi là một bản đồ khác nhau!</div>" + (logged() ? "" : "<div style='color:#ffcc80'>Hãy đăng nhập để nhận vàng.</div>") +
                         "<button class='primary' onclick='mrStart()'>▶ BẮT ĐẦU</button>");
                   }
@@ -7796,7 +7843,7 @@
                   const BM_DEAD_MULT_MIN = 0.3; // Hệ số vàng của người chết sớm nhất
                   const BM_DEAD_MULT_MAX = 0.8; // Hệ số vàng của người chết muộn (người sống đến cuối = 1.0)
                   const BM_LOSE_GOLD = 0; // Vàng khi thua
-                  const BM_DAILY_GOLD_CAP = 1000; // Vàng tối đa MỖI NGƯỜI nhận từ trò này trong 1 ngày (reset 00h00 giờ VN)
+                  // BM_DAILY_GOLD_CAP: trần/ngày giờ tính động bằng mgGameCap() (khối CÂN BẰNG THƯỞNG MINIGAME), thưởng nhân theo mgUnit()
                   const BM_TURN = []; // Thêm máy chủ TURN nếu có: [{urls:"turn:...",username:"..",credential:".."}]
 				  const BM_VIEW = 11; // Số ô nhìn thấy mỗi chiều (nhỏ hơn = ô to hơn, 9-11 là hợp lý)
 				  const BM_ROOM_LIMIT = 2; // Mỗi người được tạo tối đa bấy nhiêu phòng...
@@ -7882,7 +7929,7 @@
                      showLobbyUI();
                      lob(`${note ? `<div style="text-align:center;color:#c62828;margin:8px 0">${note}</div>` : ""}
                <div style="text-align:center;font-size:13px;margin:10px 0">1 người tự chơi hoặc 2-6 người vào 1 phòng, hạ trùm trong ${Math.round(BM_TIME / 60)} phút (chơi 1 người: ${Math.round(BM_SOLO_TIME / 60)} phút) để nhận 🪙 Vàng!</div>
-               ${coopDailyLine(coopDailyInfo("bm", BM_DAILY_GOLD_CAP))}
+               ${coopDailyLine(mgDailyInfoKey("bm"))}
                <div data-mpbanner style="display:none;text-align:center;background:#fff3e0;color:#e65100;border:1px solid #ffb74d;border-radius:10px;padding:8px 10px;margin:8px 0;font-weight:700;font-size:13px">📶 Bạn đang dùng mạng 3G/4G/5G - chế độ nhiều người chỉ chơi được bằng Wi-Fi. Bạn vẫn có thể chơi 1 người.</div>
                <div class="bm-btns"><button class="primary" data-mp onclick="bmCreate()">🏠 Tạo phòng</button></div>
                <div class="bm-btns"><input id="bmCode" data-mp maxlength="4" inputmode="numeric" placeholder="MÃ PHÒNG"><button class="primary" data-mp onclick="bmJoin()">🚪 Vào phòng</button></div>
@@ -8449,7 +8496,7 @@
                      const mine = (m.r || []).find((r) => r.u === uid());
                      if (mine && mine.g > 0 && !credited) {
                         credited = true;
-                        const gr = coopGrantGold("bm", mine.g, BM_DAILY_GOLD_CAP);
+                        const gr = mgGrantScaled("bm", mine.g * mgUnit(), mgGameCap());
                         extra = coopRewardNote(gr);
                         renderStats();
                         save();
@@ -8491,7 +8538,7 @@
                   const BF_DEAD_MULT_MIN = 0.3; // Hệ số vàng của người chết sớm nhất
                   const BF_DEAD_MULT_MAX = 0.8; // Hệ số vàng của người chết muộn (người sống đến cuối = 1.0)
                   const BF_LOSE_GOLD = 0; // Vàng khi thua
-                  const BF_DAILY_GOLD_CAP = 1000; // Vàng tối đa MỖI NGƯỜI nhận từ trò này trong 1 ngày (reset 00h00 giờ VN)
+                  // BF_DAILY_GOLD_CAP: trần/ngày giờ tính động bằng mgGameCap() (khối CÂN BẰNG THƯỞNG MINIGAME), thưởng nhân theo mgUnit()
                   // ---- MẠNG / PHÒNG ----
                   const BF_TURN = []; // Thêm máy chủ TURN nếu có: [{urls:"turn:...",username:"..",credential:".."}]
                   const BF_ROOM_LIMIT = 2; // Mỗi người được tạo tối đa bấy nhiêu phòng...
@@ -8583,7 +8630,7 @@
                   }
                   function home(note) {
                      showLobbyUI();
-                     const dg = coopDailyInfo("bf", BF_DAILY_GOLD_CAP);
+                     const dg = mgDailyInfoKey("bf");
                      lob(`${note ? `<div style="text-align:center;color:#c62828;margin:8px 0">${note}</div>` : ""}
                <div style="text-align:center;font-size:13px;margin:10px 0">1 người tự chơi hoặc 2-6 người vào 1 phòng, cùng hạ chim quái và CHIM TRÙM trong ${Math.round(BF_TIME / 60)} phút (chơi 1 người: ${Math.round(BF_SOLO_TIME / 60)} phút) để nhận 🪙 Vàng!</div>
                ${coopDailyLine(dg)}
@@ -9123,7 +9170,7 @@
                      const mine = (m.r || []).find((r) => r.u === uid());
                      if (mine && mine.g > 0 && !credited) {
                         credited = true;
-                        const gr = coopGrantGold("bf", mine.g, BF_DAILY_GOLD_CAP);
+                        const gr = mgGrantScaled("bf", mine.g * mgUnit(), mgGameCap());
                         extra = coopRewardNote(gr);
                         renderStats();
                         save();
@@ -9160,7 +9207,7 @@
                   const TM_GOLD_POOL_PER_PLAYER = 8; // Quỹ vàng chia theo % số xe địch đã hạ = số này x số người
                   const TM_OUT_MULT = 0.6; // Hệ số vàng của người đã hết mạng trước khi thắng (người còn sống = 1.0)
                   const TM_LOSE_GOLD = 0; // Vàng khi thua
-                  const TM_DAILY_GOLD_CAP = 1000; // Vàng tối đa MỖI NGƯỜI nhận từ trò này trong 1 ngày (reset 00h00 giờ VN)
+                  // TM_DAILY_GOLD_CAP: trần/ngày giờ tính động bằng mgGameCap() (khối CÂN BẰNG THƯỞNG MINIGAME), thưởng nhân theo mgUnit()
                   // ---- MẠNG / PHÒNG ----
                   const TM_TURN = []; // Thêm máy chủ TURN nếu có: [{urls:"turn:...",username:"..",credential:".."}]
                   const TM_ROOM_LIMIT = 2; // Mỗi người được tạo tối đa bấy nhiêu phòng...
@@ -9239,7 +9286,7 @@
                      showLobbyUI();
                      lob(`${note ? `<div style="text-align:center;color:#c62828;margin:8px 0">${note}</div>` : ""}
                <div style="text-align:center;font-size:13px;margin:10px 0">Chơi 1 người hoặc 👥 nhóm 2-6 người: cùng bảo vệ chuồng gà và hạ hết xe địch trong ${Math.round(TM_TIME / 60 * 10) / 10} phút (chơi 1 người: ${Math.round(TM_SOLO_TIME / 60)} phút) để nhận 🪙 Vàng!</div>
-               ${coopDailyLine(coopDailyInfo("tk", TM_DAILY_GOLD_CAP))}
+               ${coopDailyLine(mgDailyInfoKey("tk"))}
                <div data-mpbanner style="display:none;text-align:center;background:#fff3e0;color:#e65100;border:1px solid #ffb74d;border-radius:10px;padding:8px 10px;margin:8px 0;font-weight:700;font-size:13px">📶 Bạn đang dùng mạng 3G/4G/5G - chế độ nhiều người chỉ chơi được bằng Wi-Fi. Bạn vẫn có thể chơi 1 người.</div>
                <div class="tkm-btns"><button class="primary" data-mp onclick="tkmCreate()">🏠 Tạo phòng</button></div>
                <div class="tkm-btns"><input id="tkmCode" data-mp maxlength="4" inputmode="numeric" placeholder="MÃ PHÒNG"><button class="primary" data-mp onclick="tkmJoin()">🚪 Vào phòng</button></div>
@@ -9772,7 +9819,7 @@
                      const mine = (m.r || []).find((r) => r.u === uid());
                      if (mine && mine.g > 0 && !credited) {
                         credited = true;
-                        const gr = coopGrantGold("tk", mine.g, TM_DAILY_GOLD_CAP);
+                        const gr = mgGrantScaled("tk", mine.g * mgUnit(), mgGameCap());
                         extra = coopRewardNote(gr);
                         renderStats();
                         save();
@@ -12385,7 +12432,7 @@
                   const SN_VIEW = 11; // Số ô nhìn thấy theo cạnh NGẮN của màn hình (nhỏ hơn = zoom gần hơn)
                   const SN_RESPAWN_LEN = 3; // Số đốt rắn "cụt ngủn" sau khi hồi sinh
                   const SN_PTS_PER_GOLD = 8; // Cứ bấy nhiêu điểm = 1 VÀNG
-                  const SN_DAILY_GOLD_CAP = 1000; // Vàng tối đa MỖI NGƯỜI nhận từ trò này trong 1 ngày (reset 00h00 giờ VN)
+                  // SN_DAILY_GOLD_CAP: trần/ngày giờ tính động bằng mgGameCap() (khối CÂN BẰNG THƯỞNG MINIGAME), thưởng nhân theo mgUnit()
                   const SN_VEG_BASE = 12; // Số nông sản tối thiểu trên sân (cộng thêm 3 x số người)
                   const SN_BOMB_BASE = 4; // Số bom tối thiểu trên sân (cộng thêm 1 x số người)
                   const SN_TURN = []; // Thêm máy chủ TURN nếu có: [{urls:"turn:...",username:"..",credential:".."}]
@@ -12461,7 +12508,7 @@
                      showLobbyUI();
                      lob(`${note ? `<div style="text-align:center;color:#c62828;margin:8px 0">${note}</div>` : ""}
                <div style="text-align:center;font-size:13px;margin:10px 0;line-height:1.6"><b>Chạm / kéo ngón tay</b> lên màn hình, rắn sẽ bẻ hướng bò về phía ngón tay. Ăn nông sản <b>🥕 +1</b>, ngôi sao <b>🌟 +3</b>, tránh bom <b>💣 -2</b>, nhặt giày <b>👟</b> để chạy nhanh hơn (tối đa +${SN_SHOE_MAX}).<br>Mỗi màn ${Math.round(SN_TIME / 60)} phút, cứ <b>${SN_PTS_PER_GOLD} điểm = 1 🪙</b>.<br>Chế độ 2-6 người: đâm vào rắn khác là <b>tan xác</b> (xác hóa thành nông sản), bạn hồi sinh với rắn cụt ngủn và bò chậm ${SN_SLOW_SEC}s.</div>
-               ${coopDailyLine(coopDailyInfo("sn", SN_DAILY_GOLD_CAP))}
+               ${coopDailyLine(mgDailyInfoKey("sn"))}
                <div data-mpbanner style="display:none;text-align:center;background:#fff3e0;color:#e65100;border:1px solid #ffb74d;border-radius:10px;padding:8px 10px;margin:8px 0;font-weight:700;font-size:13px">📶 Bạn đang dùng mạng 3G/4G/5G - chế độ nhiều người chỉ chơi được bằng Wi-Fi. Bạn vẫn có thể chơi 1 người.</div>
                <div class="sn-btns"><button class="primary" data-mp onclick="snCreate()">🏠 Tạo phòng (2-6 người)</button></div>
                <div class="sn-btns"><input id="snCode" data-mp maxlength="4" inputmode="numeric" placeholder="MÃ PHÒNG"><button class="primary" data-mp onclick="snJoin()">🚪 Vào phòng</button></div>
@@ -12957,7 +13004,7 @@
                      if (mine && !credited) {
                         credited = true;
                         if (mine.g > 0) {
-                           const gr = coopGrantGold("sn", mine.g, SN_DAILY_GOLD_CAP);
+                           const gr = mgGrantScaled("sn", mine.g * mgUnit(), mgGameCap());
                            extra = coopRewardNote(gr);
                            renderStats();
                            save();
@@ -15075,7 +15122,7 @@
                   const AQ_GOLD_BONUS_MAX = 20;   // Vàng thưởng thêm tối đa theo số xu nhặt được
                   const AQ_BONUS_SCORE = 700;     // Nhặt đủ chừng này xu thì nhận đủ thưởng thêm
                   const AQ_GOLD_LOSE = 2;         // Vàng an ủi khi thua
-                  const AQ_DAILY_GOLD_CAP = 1000; // Vàng tối đa MỖI NGƯỜI nhận từ trò này trong 1 ngày
+                  // AQ_DAILY_GOLD_CAP: trần/ngày giờ tính động bằng mgGameCap() (khối CÂN BẰNG THƯỞNG MINIGAME), thưởng nhân theo mgUnit()
                   // >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
                   MG_FS_SKIP.mg_aq = 1; // tự toàn màn hình, không dùng khung chung
                   const W = 540, H = 340, FLOOR = H - 36;
@@ -15114,7 +15161,7 @@
                      \uD83D\uDC1B S\u00E2u b\u1ECD x\u00E2m nh\u1EADp ao: <b>ch\u1EA1m li\u00EAn t\u1EE5c</b> \u0111\u1EC3 \u0111\u1EADp, k\u1EBBo n\u00F3 \u0103n h\u1EBFt c\u00E1!<br>
                      \uD83E\uDD80 Cu\u1ED1i m\u00E0n c\u00F3 <b>Tr\u00F9m Cua</b>. H\u1EA1 tr\u00F9m trong ${AQ_TIME / 60} ph\u00FAt \u0111\u1EC3 th\u1EAFng.<br>
                      \uD83C\uDF81 Th\u1EAFng: <b>${AQ_GOLD_WIN}\u2013${AQ_GOLD_WIN + AQ_GOLD_BONUS_MAX} \uD83E\uDE99 V\u00E0ng</b> (nh\u1EB7t c\u00E0ng nhi\u1EC1u xu c\u00E0ng nhi\u1EC1u v\u00E0ng).</div>
-                     ${coopDailyLine(coopDailyInfo("aq", AQ_DAILY_GOLD_CAP))}
+                     ${coopDailyLine(mgDailyInfoKey("aq"))}
                      <div style="text-align:center;margin:10px 0"><button class="primary" onclick="aqStart()">\uD83C\uDFAE Ch\u01A1i ngay (c\u00F3 th\u01B0\u1EDFng \uD83E\uDE99)</button></div>`;
                   }
                   window.aqOpen = function () {
@@ -15218,7 +15265,7 @@
                   function end(win, why) {
                      if (G.over) return; G.over = true; cancelAnimationFrame(raf); draw();
                      const want = win ? Math.round(AQ_GOLD_WIN + AQ_GOLD_BONUS_MAX * Math.min(1, G.score / AQ_BONUS_SCORE)) : AQ_GOLD_LOSE;
-                     const gr = coopGrantGold("aq", want, AQ_DAILY_GOLD_CAP);
+                     const gr = mgGrantScaled("aq", want * mgUnit(), mgGameCap());
                      renderStats(); save();
                      if (gr.given > 0) { showFloatingEffect("+" + gr.given + " \uD83E\uDE99 V\u00E0ng", "#fb8c00"); if (typeof flushSaveToCloud === "function") flushSaveToCloud(true, 0); }
                      const res = $("aqRes");
